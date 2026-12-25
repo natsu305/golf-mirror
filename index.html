@@ -26,6 +26,7 @@ input{flex:1;min-width:0;accent-color:#2f9e5b}
 <div id="stage"><canvas id="view"></canvas><div id="msg">「カメラ開始」を押してください<br>端末を固定して、全身が映る位置に置きます</div></div>
 <div class="bar"><span id="dl">遅れ 8秒</span><input id="delay" type="range" min="1" max="30" value="8"></div>
 <div class="bar" id="review" hidden><button id="prev">◀ コマ戻し</button><input id="seek" type="range" min="0" value="0"><button id="next">コマ送り ▶</button></div>
+<div class="bar"><button id="rec">● 録画</button><button id="save" hidden>録画を保存</button></div>
 <div class="bar"><button id="start">カメラ開始</button><button id="pause">一時停止</button><button id="flip">前後切替</button><button id="mirror">左右反転</button></div>
 <video id="video" playsinline muted autoplay hidden></video>
 <script>
@@ -37,7 +38,31 @@ let frames=[],encoding=false,drawing=false,last=0,shown=null,gen=0;
 
 function say(t){$('msg').innerHTML=t;$('msg').hidden=!t}
 function reset(){gen++;frames=[];shown=null;paused=false;$('review').hidden=true;$('pause').textContent='一時停止';vctx.clearRect(0,0,view.width,view.height)}
-function stop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+let rec=null,file=null;
+$('rec').onclick=()=>{
+  if(rec&&rec.state==='recording'){rec.stop();return}
+  if(!stream){say('先に「カメラ開始」を押してください');return}
+  if(!window.MediaRecorder){say('この端末では録画できません');return}
+  const chunks=[],r=rec=new MediaRecorder(stream);
+  r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  r.onstop=()=>{
+    $('rec').textContent='● 録画';
+    if(!chunks.length)return;
+    const type=r.mimeType||chunks[0].type,ext=type.includes('mp4')?'mp4':'webm';
+    file=new File(chunks,'swing-'+Date.now()+'.'+ext,{type});
+    $('save').hidden=false;
+  };
+  r.start();$('save').hidden=true;$('rec').textContent='■ 録画停止';
+};
+$('save').onclick=async()=>{
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file]})}catch(e){}
+  }else{
+    const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  }
+};
+function stop(){if(rec&&rec.state==='recording')rec.stop();if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
 
 async function start(){
   if(starting)return;starting=true;
