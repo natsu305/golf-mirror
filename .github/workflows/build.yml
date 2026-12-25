@@ -1,0 +1,18 @@
+name: Build IPA
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: |
+          xcodebuild -project SwingDelay.xcodeproj -target SwingDelay -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/out" build
+          mkdir Payload
+          cp -R out/Release-iphoneos/SwingDelay.app Payload/
+          zip -r SwingDelay.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SwingDelay-ipa
+          path: SwingDelay.ipa
