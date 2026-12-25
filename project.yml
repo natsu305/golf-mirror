@@ -1,0 +1,24 @@
+name: SwingDelay
+options:
+  bundleIdPrefix: com.example
+targets:
+  SwingDelay:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - SwingDelayApp.swift
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: 時間差ミラー
+        NSCameraUsageDescription: スイングを撮影して時間差で表示します
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
