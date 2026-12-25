@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="時間差ミラー">
+<title>スイング時間差ミラー</title>
+<meta name="claude:search" content="ゴルフのスイングをカメラで映し、数秒遅れて再生するフォーム確認アプリです。遅れ秒数の調整、一時停止とコマ送りができます。ディレイミラーとも呼ばれます。">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+*,*:before,*:after{box-sizing:inherit}
+html,body{height:100%;margin:0}
+body{background:#0c100e;color:#f2f5f3;font:16px -apple-system,system-ui,sans-serif;display:flex;flex-direction:column}
+#stage{flex:1;min-height:0;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;line-height:1.8;pointer-events:none;text-shadow:0 1px 4px #000}
+.bar{display:flex;gap:8px;padding:6px 12px;align-items:center}
+button{flex:1;font:inherit;padding:12px 4px;border:0;border-radius:10px;background:#26302b;color:inherit}
+#start{background:#2f9e5b}
+input{flex:1;min-width:0;accent-color:#2f9e5b}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view"></canvas><div id="msg">「カメラ開始」を押してください<br>端末を固定して、全身が映る位置に置きます</div></div>
+<div class="bar"><span id="dl">遅れ 8秒</span><input id="delay" type="range" min="1" max="30" value="8"></div>
+<div class="bar" id="review" hidden><button id="prev">◀ コマ戻し</button><input id="seek" type="range" min="0" value="0"><button id="next">コマ送り ▶</button></div>
+<div class="bar"><button id="start">カメラ開始</button><button id="pause">一時停止</button><button id="flip">前後切替</button><button id="mirror">左右反転</button></div>
+<video id="video" playsinline muted autoplay hidden></video>
+<script>
+const $=id=>document.getElementById(id);
+const video=$('video'),view=$('view'),vctx=view.getContext('2d');
+const cap=document.createElement('canvas'),cctx=cap.getContext('2d');
+let stream=null,facing='environment',mirror=false,paused=false,starting=false;
+let frames=[],encoding=false,drawing=false,last=0,shown=null,gen=0;
+
+function say(t){$('msg').innerHTML=t;$('msg').hidden=!t}
+function reset(){gen++;frames=[];shown=null;paused=false;$('review').hidden=true;$('pause').textContent='一時停止';vctx.clearRect(0,0,view.width,view.height)}
+function stop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+
+async function start(){
+  if(starting)return;starting=true;
+  stop();reset();
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}}});
+    video.srcObject=stream;await video.play();
+    $('start').textContent='停止';
+    try{await navigator.wakeLock.request('screen')}catch(e){}
+  }catch(e){
+    stop();$('start').textContent='カメラ開始';
+    say('カメラを使えませんでした。<br>Claudeアプリ内ではなくSafariで開き、<br>カメラを「許可」してください。');
+  }
+  starting=false;
+}
+
+function show(f){
+  if(!f||f===shown||drawing)return;
+  drawing=true;const g=gen,img=new Image(),url=URL.createObjectURL(f.blob);
+  img.onload=()=>{
+    if(g===gen){
+      if(view.width!==img.width||view.height!==img.height){view.width=img.width;view.height=img.height}
+      vctx.drawImage(img,0,0);shown=f;
+    }
+    URL.revokeObjectURL(url);drawing=false;
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);drawing=false};
+  img.src=url;
+}
+
+function loop(now){
+  requestAnimationFrame(loop);
+  if(paused){show(frames[+$('seek').value]);return}
+  if(!stream||!video.videoWidth)return;
+  if(!encoding&&now-last>=31){
+    last=now;encoding=true;
+    const s=Math.min(1,960/Math.max(video.videoWidth,video.videoHeight));
+    const w=Math.round(video.videoWidth*s),h=Math.round(video.videoHeight*s);
+    if(cap.width!==w||cap.height!==h){cap.width=w;cap.height=h}
+    cctx.setTransform(mirror?-1:1,0,0,1,mirror?w:0,0);
+    cctx.drawImage(video,0,0,w,h);
+    const g=gen,t=performance.now();
+    cap.toBlob(b=>{encoding=false;if(b&&g===gen)frames.push({t,blob:b})},'image/jpeg',.7);
+  }
+  const t=performance.now(),d=$('delay').value*1000;
+  while(frames.length&&t-frames[0].t>31000)frames.shift();
+  if(!frames.length)return;
+  const wait=d-(t-frames[0].t);
+  if(wait>0){vctx.clearRect(0,0,view.width,view.height);say('あと '+Math.ceil(wait/1000)+' 秒で映ります');return}
+  say('');
+  let i=frames.length-1;while(i>0&&frames[i].t>t-d)i--;
+  show(frames[i]);
+}
+requestAnimationFrame(loop);
+
+$('start').onclick=()=>{
+  if(stream){stop();reset();$('start').textContent='カメラ開始';say('停止しました')}
+  else start();
+};
+$('pause').onclick=()=>{
+  if(!frames.length)return;
+  if(!paused){
+    paused=true;
+    const i=shown?frames.indexOf(shown):-1;
+    $('seek').max=frames.length-1;$('seek').value=i<0?frames.length-1:i;
+    $('review').hidden=false;$('pause').textContent='再開';say('');
+  }else reset();
+};
+const step=n=>$('seek').value=+$('seek').value+n;
+$('prev').onclick=()=>step(-1);
+$('next').onclick=()=>step(1);
+$('delay').oninput=e=>$('dl').textContent='遅れ '+e.target.value+'秒';
+$('flip').onclick=()=>{facing=facing==='user'?'environment':'user';mirror=facing==='user';if(stream)start()};
+$('mirror').onclick=()=>{mirror=!mirror};
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&stream){stop();reset();$('start').textContent='カメラ開始';say('「カメラ開始」で再開できます')}
+});
+</script>
+</body>
+</html>
